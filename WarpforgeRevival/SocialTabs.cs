@@ -111,7 +111,7 @@ namespace WarpforgeRevival
             }
 
             /// <summary>After the game has filed its tabs: the copies set up, listed, closed, and their pages drawn.</summary>
-            private static void Postfix(GameWindowWithTabs __instance)
+            internal static void Postfix(GameWindowWithTabs __instance)
             {
                 try
                 {

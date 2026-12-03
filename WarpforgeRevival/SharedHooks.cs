@@ -57,9 +57,12 @@ namespace WarpforgeRevival
                 Run("tabs: Social tabs", () => SocialTabs.AddTabs.Prefix(__instance));
             }
 
-            /// <summary>After: the ribbon's layout, then the Testers window's Play tab.</summary>
+            /// <summary>After: the Social tabs' set-up (left out when the hooks were merged in 0.15.13, so the
+            /// Community page was only drawn when the language changed: never for English, 2026-12-03), the ribbon's
+            /// layout, then the Testers window's Play tab.</summary>
             private static void Postfix(GameWindowWithTabs __instance)
             {
+                Run("tabs: Social tabs set-up", () => SocialTabs.AddTabs.Postfix(__instance));
                 Run("tabs: menu layout", () => MenuLayout.Built.Postfix(__instance));
                 Run("tabs: Testers Play tab", () => TestersCollection.PlayTab.Postfix(__instance));
             }
