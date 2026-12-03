@@ -8,6 +8,12 @@ Changes made on the server take effect for everyone at once; the ones listed her
 
 ## Unreleased
 
+## 0.15.37 - 2026-12-03
+
+### Fixes
+- **Android: the mod starts again.** For a short time today the Android build (0.15.35) stopped at every start with "WF Revival could not start properly this time (the mod loader failed to load part of .NET)". Most devices never got it. If yours shows that message, it cannot update itself: put `WFRevival.Android.dll` from this release on the device again, the same way you installed the mod. Windows was not affected.
+- **Social > Community shows its news and shared replays again.** The tab stayed blank in games set to English (since 0.15.13).
+
 ## 0.15.35 - 2026-12-03
 
 ### Fixes
