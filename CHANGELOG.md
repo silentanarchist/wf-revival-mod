@@ -8,6 +8,16 @@ Changes made on the server take effect for everyone at once; the ones listed her
 
 ## Unreleased
 
+## 0.15.35 - 2026-12-03
+
+### Fixes
+- **Updating on Windows no longer uses a script:** the mod now swaps its own file when it updates, instead of writing and running `apply-update.cmd`. Some antivirus programs (Norton) blocked that script as suspicious, and on some PCs it ran too early, so the update downloaded but never installed and was offered again at every start. The game still closes and opens again by itself after an update.
+- **Testers: the tester build is offered reliably:** the check for a tester build is tried up to three times. Before, one failed try made the game say it was up to date, so the tester build was not offered on that start.
+
+### Changed
+- **Two builds of the mod:** besides the main build everyone gets, testers now receive a tester build (the main version plus a fourth number, e.g. 0.15.35.1) with changes that are still being tried out. Nothing to set up: the game of an approved tester picks it up by itself, and moves back to the main build when a newer one is out. Tester builds never change how normal matches play.
+- **Update log:** the mod's log says what the tester build check found and, when it fails, the full reason.
+
 ## 0.15.31 - 2026-11-23
 
 ### New
