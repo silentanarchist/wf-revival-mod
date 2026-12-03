@@ -287,13 +287,29 @@ namespace WarpforgeRevival
             // 0.15.33: swapped here, with no script. Windows refuses to overwrite a file that is in use but allows
             // renaming it, so the running mod is renamed to .old (the game keeps using it under that name) and the
             // new build takes its name. The .old files are deleted at the next start (CleanUp). The game then closes
-            // and the player opens it again, as on Android. The script below stays only as the fallback for a PC
+            // and is opened again by one hidden command line. The script below stays only as the fallback for a PC
             // where the rename is refused.
             if (SwapNow(dll, fresh, old, out string why))
             {
                 RevivalMod.Log.Msg($"[update] mod {remote} installed at {dll}; it is used from the next start of the game");
                 try { File.AppendAllText(Path.Combine(dataDir, "update.log"), $"{DateTime.Now:ddd MM/dd/yyyy HH:mm:ss} updated to {remote} (swapped by the mod, no script)\r\n"); } catch { }
-                GameSignIn.Updated(Loc.T("update.doneReopen", "Updated to {version}. Open the game again to use it.", ("version", remote)), 5f);
+                // Opens the game again once it has closed: one hidden command line, no script file. It waits about
+                // 6 seconds (the 3-second countdown and the game closing), then until this process is gone, and
+                // starts the game. If it cannot start, the player opens the game by hand; the swap is already done.
+                bool reopens = false;
+                try
+                {
+                    string game = Environment.ProcessPath; int id = Environment.ProcessId;
+                    string line = "ping -n 7 127.0.0.1 >nul & for /l %i in (1,1,30) do " +
+                        $"(tasklist /FI \"PID eq {id}\" 2>nul | find \" {id} \" >nul || (start \"\" /d \"{Path.GetDirectoryName(game)}\" \"{game}\" & exit) & ping -n 2 127.0.0.1 >nul)";
+                    Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + line + "\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dataDir });
+                    reopens = true;
+                }
+                catch (Exception e) { RevivalMod.Log.Warning("[update] could not set the game to open again by itself: " + Causes(e)); }
+                RevivalMod.Log.Msg(reopens ? "[update] the game closes and opens again by itself" : "[update] the game closes; open it again to use the new build");
+                GameSignIn.Updated(reopens
+                    ? Loc.T("update.doneRestart", "Updated to {version}. The game closes and starts again to use it.", ("version", remote))
+                    : Loc.T("update.doneReopen", "Updated to {version}. Open the game again to use it.", ("version", remote)), 3f);
                 return;
             }
             RevivalMod.Log.Warning("[update] could not swap the mod file directly (" + why + "); using the update script instead");
