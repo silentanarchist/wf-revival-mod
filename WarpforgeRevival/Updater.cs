@@ -56,6 +56,9 @@ namespace WarpforgeRevival
             server = serverUrl;
             dataDir = data;
             Task.Run(SelfCheck);
+#if !ANDROID_PORT
+            Task.Run(CleanUp);
+#endif
             if (UpdatesOff) return;
             Task.Run(async () =>
             {
@@ -154,16 +157,34 @@ namespace WarpforgeRevival
                     {
                         using var doc = JsonDocument.Parse(await reply.Content.ReadAsStringAsync());
                         tester = Read(doc.RootElement, login);
+                        RevivalMod.Log.Msg("[update] tester build check: " + (tester == null ? "the server has no testers' build for this platform" : "the server has " + tester.Value.label));
                     }
+                    // 403 is the normal answer for an account that is not a tester
+                    else RevivalMod.Log.Msg($"[update] tester build check: the server answered HTTP {(int)reply.StatusCode}" + ((int)reply.StatusCode == 403 ? " (this account is not a tester)" : ""));
                 }
-                catch (Exception e) { RevivalMod.Log.Warning("[update] tester build: " + e.Message); }
+                // the whole chain of causes (0.15.33): "An error occurred while sending the request" alone did not say why
+                catch (Exception e) { RevivalMod.Log.Warning("[update] tester build check failed: " + Causes(e)); }
             }
+            else RevivalMod.Log.Msg("[update] tester build check: skipped, no saved sign-in on this device yet");
             if (tester != null && (main == null || tester.Value.number > main.Value.number))
             {
                 if (tester.Value.newer) RevivalMod.Log.Msg($"[update] the testers' build {tester.Value.label} is newer than the main build {main?.label ?? "(none)"}");
                 return tester;
             }
             return main;
+        }
+
+        /// <summary>An error with every inner cause, each as "Type: message", for the log.</summary>
+        private static string Causes(Exception e)
+        {
+            var text = new System.Text.StringBuilder();
+            for (int depth = 0; e != null && depth < 6; e = e.InnerException, depth++)
+            {
+                if (depth > 0) text.Append(" <- ");
+                text.Append(e.GetType().Name).Append(": ").Append(e.Message);
+                if (e is System.Net.Sockets.SocketException se) text.Append(" (socket error ").Append(se.SocketErrorCode).Append(')');
+            }
+            return text.ToString();
         }
 
         private static Offer? Read(JsonElement root, string login)
@@ -263,6 +284,20 @@ namespace WarpforgeRevival
                     "{\n  \"name\": \"WFRevival\",\n  \"description\": \"WF Revival mod. MelonLoader needs this file to load mods from this folder - do not delete it.\"\n}\n");
             File.WriteAllBytes(fresh, data);
 
+            // 0.15.33: swapped here, with no script. Windows refuses to overwrite a file that is in use but allows
+            // renaming it, so the running mod is renamed to .old (the game keeps using it under that name) and the
+            // new build takes its name. The .old files are deleted at the next start (CleanUp). The game then closes
+            // and the player opens it again, as on Android. The script below stays only as the fallback for a PC
+            // where the rename is refused.
+            if (SwapNow(dll, fresh, old, out string why))
+            {
+                RevivalMod.Log.Msg($"[update] mod {remote} installed at {dll}; it is used from the next start of the game");
+                try { File.AppendAllText(Path.Combine(dataDir, "update.log"), $"{DateTime.Now:ddd MM/dd/yyyy HH:mm:ss} updated to {remote} (swapped by the mod, no script)\r\n"); } catch { }
+                GameSignIn.Updated(Loc.T("update.doneReopen", "Updated to {version}. Open the game again to use it.", ("version", remote)), 5f);
+                return;
+            }
+            RevivalMod.Log.Warning("[update] could not swap the mod file directly (" + why + "); using the update script instead");
+
             // Swap the files after this process has exited, then start the game again.
             string exe = Environment.ProcessPath;
             int pid = Environment.ProcessId;
@@ -285,6 +320,55 @@ namespace WarpforgeRevival
             RevivalMod.Log.Msg($"[update] mod {remote} downloaded; the game closes and starts again to use it");
             // the sign-in window counts down and closes the game; the script then starts it again
             GameSignIn.Updated(Loc.T("update.doneRestart", "Updated to {version}. The game closes and starts again to use it.", ("version", remote)), 3f);
+        }
+
+        /// <summary>Puts the downloaded build in place while the game runs: every copy the game could load is
+        /// renamed to .old first, then the new file takes the mod's name. On any failure the renames are undone
+        /// and false comes back with the reason.</summary>
+        private static bool SwapNow(string dll, string fresh, System.Collections.Generic.List<string> others, out string why)
+        {
+            why = null;
+            var renamed = new System.Collections.Generic.List<string>();
+            try
+            {
+                var all = new System.Collections.Generic.List<string>(others);
+                if (File.Exists(dll)) all.Insert(0, dll);
+                foreach (string p in all)
+                {
+                    File.Move(p, p + ".old", true);
+                    renamed.Add(p);
+                    RevivalMod.Log.Msg($"[update] {Path.GetFileName(p)} renamed to {Path.GetFileName(p)}.old ({Path.GetDirectoryName(p)})");
+                }
+                File.Move(fresh, dll, true);
+                return true;
+            }
+            catch (Exception e)
+            {
+                why = Causes(e);
+                // back to how it was, so the game still has a mod to load
+                foreach (string p in renamed)
+                    try { if (!File.Exists(p)) File.Move(p + ".old", p); } catch { }
+                return false;
+            }
+        }
+
+        /// <summary>Start-up: deletes the .old copies a direct swap left behind (they were in use until the game closed).</summary>
+        private static void CleanUp()
+        {
+            try
+            {
+                var places = new System.Collections.Generic.List<string> { Migration.NewPath, LoadedFrom, Path.Combine(MelonLoader.Utils.MelonEnvironment.ModsDirectory, FileName) };
+                places.AddRange(Migration.OldPaths());
+                foreach (string p in places)
+                {
+                    if (string.IsNullOrEmpty(p)) continue;
+                    string leftover = p + ".old";
+                    if (!File.Exists(leftover)) continue;
+                    try { File.Delete(leftover); RevivalMod.Log.Msg("[update] removed the previous build's file " + leftover); }
+                    catch (Exception e) { RevivalMod.Log.Warning("[update] could not remove " + leftover + ": " + e.Message); }
+                }
+            }
+            catch (Exception e) { RevivalMod.Log.Warning("[update] clean-up of old mod files failed: " + e.Message); }
         }
 #endif
     }
