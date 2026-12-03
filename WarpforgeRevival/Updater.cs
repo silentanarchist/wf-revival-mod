@@ -148,22 +148,33 @@ namespace WarpforgeRevival
             try { login = GameSignIn.Token(); } catch { }
             if (!string.IsNullOrEmpty(login))
             {
-                try
+                // Up to three tries (0.15.35): the server sometimes closed this request with no answer ("The response
+                // ended prematurely", 2026-12-03), and one failure meant a tester was told the main build was the newest.
+                for (int attempt = 1; attempt <= 3; attempt++)
                 {
-                    using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, server + "/api/v1/content/tester-mod/manifest" + ManifestQuery);
-                    req.Headers.TryAddWithoutValidation("X-Revival-Login", login);
-                    using var reply = await http.SendAsync(req);
-                    if (reply.IsSuccessStatusCode)
+                    try
                     {
-                        using var doc = JsonDocument.Parse(await reply.Content.ReadAsStringAsync());
-                        tester = Read(doc.RootElement, login);
-                        RevivalMod.Log.Msg("[update] tester build check: " + (tester == null ? "the server has no testers' build for this platform" : "the server has " + tester.Value.label));
+                        using var req = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, server + "/api/v1/content/tester-mod/manifest" + ManifestQuery);
+                        req.Headers.TryAddWithoutValidation("X-Revival-Login", login);
+                        using var reply = await http.SendAsync(req);
+                        if (reply.IsSuccessStatusCode)
+                        {
+                            using var doc = JsonDocument.Parse(await reply.Content.ReadAsStringAsync());
+                            tester = Read(doc.RootElement, login);
+                            RevivalMod.Log.Msg("[update] tester build check: " + (tester == null ? "the server has no testers' build for this platform" : "the server has " + tester.Value.label)
+                                + (attempt > 1 ? $" (try {attempt})" : ""));
+                        }
+                        // 403 is the normal answer for an account that is not a tester
+                        else RevivalMod.Log.Msg($"[update] tester build check: the server answered HTTP {(int)reply.StatusCode}" + ((int)reply.StatusCode == 403 ? " (this account is not a tester)" : ""));
+                        break;
                     }
-                    // 403 is the normal answer for an account that is not a tester
-                    else RevivalMod.Log.Msg($"[update] tester build check: the server answered HTTP {(int)reply.StatusCode}" + ((int)reply.StatusCode == 403 ? " (this account is not a tester)" : ""));
+                    // the whole chain of causes (0.15.33): "An error occurred while sending the request" alone did not say why
+                    catch (Exception e)
+                    {
+                        RevivalMod.Log.Warning($"[update] tester build check failed (try {attempt} of 3): " + Causes(e));
+                        if (attempt < 3) await Task.Delay(700 * attempt);
+                    }
                 }
-                // the whole chain of causes (0.15.33): "An error occurred while sending the request" alone did not say why
-                catch (Exception e) { RevivalMod.Log.Warning("[update] tester build check failed: " + Causes(e)); }
             }
             else RevivalMod.Log.Msg("[update] tester build check: skipped, no saved sign-in on this device yet");
             if (tester != null && (main == null || tester.Value.number > main.Value.number))
