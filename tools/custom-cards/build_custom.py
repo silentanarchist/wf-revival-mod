@@ -57,13 +57,25 @@ KEYWORDS = {'Hunt Mark': 'huntMark', 'Blood Thirst': 'bloodThirst', 'Ferocity': 
             'Codex': 'codex', 'Melee': 'melee', 'Ranged': 'ranged', 'Agenda': 'agenda', 'Teleport': 'teleport', 'Oath': 'oath', 'Blast': 'blast',
             # the tag is the game's own trait name (DefinedTrait), which the game shows by its display name: Destroyer
             # is the trait "frenzied" (2026-11-23)
-            'Swarm': 'swarm', 'Remnant': 'remnant', 'Destroyer': 'frenzied', 'Frenzied': 'frenzied'}
+            'Swarm': 'swarm', 'Remnant': 'remnant', 'Destroyer': 'frenzied', 'Frenzied': 'frenzied',
+            # every other tag the game's own card texts use (2026-12-13: Kriegsman's **Backlash** showed as plain text)
+            'Backlash': 'backlash', 'Duty': 'duty', 'Pray': 'pray', 'Mob': 'mob', 'Regiment': 'regiment',
+            'Waystone': 'waystone', 'Shuriken': 'shuriken', 'Unstable': 'unstable', 'Vulnerable': 'vulnerable',
+            'Synapse': 'synapse', 'Markerlight': 'markerlight', 'Long Range': 'longrange', 'Ambush': 'ambush',
+            'Stomp': 'stomp', 'Uprising': 'uprising', 'Stimulation': 'stimulation', 'Ecstasy': 'ecstasy',
+            'Concussion': 'concussive', 'Concussive': 'concussive', 'Cruelty': 'cruelty', 'Sentry': 'sentry',
+            'Companion': 'companion', 'Rage': 'rage', "Can't Attack": 'cantAttack', 'Mark of Chaos': 'markOfChaos',
+            'Mark of Khorne': 'markOfKhorne', 'Mark of Nurgle': 'markOfNurgle', 'Mark of Slaanesh': 'markOfSlaanesh',
+            'Mark of Tzeentch': 'markOfTzeentch'}
 
 
 def markup(text):
     def bold(m):
         word = m.group(1).strip()
         key = KEYWORDS.get(word) or KEYWORDS.get(word.title())
+        if not key:
+            # shown as plain text in the game: say so, so a missing tag is noticed before the package goes out
+            print('  note: **%s** is not a game keyword tag; written as plain text' % word)
         return '[[%s]]' % key if key else word
     return re.sub(r'\*\*([^*]+)\*\*', bold, text or '')
 
@@ -110,8 +122,11 @@ def serialized(env):
     raise SystemExit('no serialized file in the template')
 
 
-def fill_art(node, art_guids):
-    """{"$art": "upload:ID"} -> the card's art GUID; {"$ref": x} is refused for now."""
+def fill_art(node, art_guids, refs=None, used=None):
+    """{"$art": "upload:ID"} -> the card's art GUID; {"$ref": "CUSTOM-NNNN"} -> that card's object in this bundle
+    (2026-12-13: Courageous Sacrifice adds a Kriegsman, Marshal Karis Venner's Talent adds Courageous Sacrifice).
+    A reference to an official card from a new card is refused for now. `used` collects the referenced path ids."""
+    refs = refs or {}
     if isinstance(node, dict):
         if '$art' in node:
             key = node['$art']
@@ -120,10 +135,16 @@ def fill_art(node, art_guids):
                 raise SystemExit('no artwork for ' + cid)
             return {'m_AssetGUID': art_guids[cid], 'm_SubObjectName': '', 'm_SubObjectType': ''}
         if '$ref' in node:
-            raise SystemExit('references to other cards are not supported yet: ' + str(node['$ref']))
-        return {k: fill_art(v, art_guids) for k, v in node.items()}
+            rid = node['$ref']
+            if rid not in refs:
+                raise SystemExit('a new card refers to %s, which is not an approved custom card in this package '
+                                 '(references to official cards from new cards are not supported yet)' % rid)
+            if used is not None:
+                used.add(refs[rid])
+            return {'m_FileID': 0, 'm_PathID': refs[rid]}
+        return {k: fill_art(v, art_guids, refs, used) for k, v in node.items()}
     if isinstance(node, list):
-        return [fill_art(v, art_guids) for v in node]
+        return [fill_art(v, art_guids, refs, used) for v in node]
     return node
 
 
@@ -240,7 +261,9 @@ def build_cards(cards, art_guids, out, platform, updates=()):
         # it succeeds; the mod shows the custom picture from the art bundle (RawCardScript.cardSprite)
         n = c['native']
         stand_in = pictures.get((n.get('cardArmy'), n.get('cardType'))) or pictures.get((n.get('cardArmy'), None)) or next(iter(pictures.values()))
-        layout = merge(template.read_typetree(), fill_art(copy.deepcopy(n), {k: stand_in for k in art_guids}))
+        used = set()
+        refs = {c2['id']: pid_for('card', c2['id']) for c2 in cards}
+        layout = merge(template.read_typetree(), fill_art(copy.deepcopy(n), {k: stand_in for k in art_guids}, refs, used))
         layout['uniqueId'] = uid
         layout['cardShortId'] = c['shortId']
         layout['m_Script'] = template.read_typetree()['m_Script']
@@ -249,7 +272,8 @@ def build_cards(cards, art_guids, out, platform, updates=()):
         sf.objects[obj.path_id] = obj
         obj.save_typetree(layout)
         guid = guid_for('card', uid)
-        pre = [{'m_FileID': 0, 'm_PathID': p} for p in scripts + [obj.path_id]]
+        # the cards it makes are loaded with it
+        pre = [{'m_FileID': 0, 'm_PathID': p} for p in scripts + [obj.path_id] + sorted(used - {obj.path_id})]
         container.append((guid, {'preloadIndex': len(preload), 'preloadSize': len(pre), 'asset': {'m_FileID': 0, 'm_PathID': obj.path_id}}))
         preload += pre
         built.append((uid, guid, obj.path_id))
@@ -480,7 +504,11 @@ def main():
     manifest = {'version': version, 'cards': [], 'text': {}, 'updates': [], 'files': {}}
     for c in cards:
         manifest['cards'].append({'id': c['id'], 'name': c['name'], 'guid': guid_for('card', c['id']), 'art': art_guids[c['id']], 'shortId': c['shortId'],
-                                  'rarity': c['native'].get('cardRarity', 1), 'army': c['native'].get('cardArmy', 0)})
+                                  'rarity': c['native'].get('cardRarity', 1), 'army': c['native'].get('cardArmy', 0),
+                                  # for the server's inventory (2026-12-13): a warlord is owned as a Hero item; a card that
+                                  # is only ever created by another card (showInCollectionOptions 0) is not owned at all
+                                  'cardType': c['native'].get('cardType', 0),
+                                  'collection': c['native'].get('showInCollectionOptions', 5) != 0})
         # English from the design; other languages fall back to it until the creator site carries translations
         manifest['text'][c['id']] = {'en': {'name': c['name'], 'text': markup(c['text']), 'lore': c['lore']}}
     for u in updates:
