@@ -22,6 +22,7 @@ namespace WarpforgeRevival
     ///   card-masks/&lt;card id&gt;.png    troops and warlords: the art's own see-through parts as a mask,
     ///                                 half the art's size (white, alpha = where the figure is drawn over the frame)
     ///   card-frames/&lt;army&gt;_&lt;troop|stratagem&gt;_&lt;1-4&gt;.png   the faction frames by rarity, 684 x 960
+    ///   card-icons/…                  the badges, rarity gems and keyword icons (CardArtIcons, 0.15.38)
     ///   card-text.json                the cards' names, rules text and lore in every language the game has,
     ///                                 as the game's own text entries: {"languages": [{name, code}],
     ///                                 "terms": {"Card_Name/&lt;id&gt;": [one string per language], ...}}
@@ -46,7 +47,7 @@ namespace WarpforgeRevival
         private static readonly List<(Art art, AsyncOperationHandle<UnityEngine.Object> load, float since)> loading = new List<(Art, AsyncOperationHandle<UnityEngine.Object>, float)>();
         private static AsyncOperationHandle<UnityEngine.Object> anchor;   // (interop handles are objects: null = none)            // keeps the current faction's art bundle loaded
         private static int anchorArmy = int.MinValue;
-        private static int total, done, written, masks, frames;
+        private static int total, done, written, masks, frames, icons;
         private static AsyncOperation unloading;
         private static readonly List<string> missing = new List<string>();
         private static ZipArchive zip;
@@ -85,7 +86,7 @@ namespace WarpforgeRevival
                 zip = new ZipArchive(new FileStream(partPath, FileMode.Create, FileAccess.ReadWrite), ZipArchiveMode.Create);
                 todo.Clear(); loading.Clear(); missing.Clear();
                 foreach (var a in cards) todo.Enqueue(a);
-                total = cards.Count; done = written = masks = frames = textTerms = textLanguages = 0;
+                total = cards.Count; done = written = masks = frames = icons = textTerms = textLanguages = 0;
                 worker = Task.CompletedTask; pending = 0; workerError = null; finishing = false; frameJobs = null;
                 anchor = null; anchorArmy = int.MinValue; unloading = null;
                 clock = Stopwatch.StartNew();
@@ -456,6 +457,14 @@ namespace WarpforgeRevival
         private static void Finish()
         {
             finishing = false;
+            string iconsJson = null; float keywordHeight = 0;
+            try
+            {
+                // the badges, rarity gems and keyword icons (0.15.38, for the Card Creator's preview)
+                var (json, count, kh) = CardArtIcons.Export((tex, part, w, h) => Read(tex, part, w, h, null), Put, FrameX, FrameTop);
+                iconsJson = json; keywordHeight = kh; icons = count;
+            }
+            catch (Exception e) { RevivalMod.Log.Warning("[art export] card icons: " + e.Message); }
             Say(Loc.T("export.text", "Exporting card text..."));
             try { Texts(); }
             catch (Exception e) { RevivalMod.Log.Warning("[art export] card text: " + e.Message); }
@@ -465,6 +474,9 @@ namespace WarpforgeRevival
             info.Append("  \"game\": \"").Append(Application.version).Append("\",\n");
             info.Append("  \"platform\": \"").Append(Application.platform.ToString()).Append("\",\n");
             info.Append($"  \"art\": {written},\n  \"masks\": {masks},\n  \"frames\": {frames},\n  \"textTerms\": {textTerms},\n  \"textLanguages\": {textLanguages},\n  \"artSize\": {(artSizeSeen > 0 ? artSizeSeen : ArtSize)},\n  \"maskSize\": {(artSizeSeen > 0 ? artSizeSeen : ArtSize) / 2},\n  \"compressed\": {(compress ? "true" : "false")},\n");
+            info.Append($"  \"cardIcons\": {icons},\n");
+            if (iconsJson != null) info.Append("  \"icons\": ").Append(iconsJson).Append(",\n");
+            if (keywordHeight > 0) info.Append("  \"keywordIconHeight\": ").Append(Math.Round(keywordHeight, 1).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(",\n");
             info.Append("  \"missing\": [").Append(string.Join(", ", missing.ConvertAll(m => "\"" + m + "\""))).Append("]\n}\n");
             Put("export.json", Encoding.UTF8.GetBytes(info.ToString()));
             zip.Dispose(); zip = null;
@@ -474,7 +486,7 @@ namespace WarpforgeRevival
             Resources.UnloadUnusedAssets();
             long size = new FileInfo(zipPath).Length;
             RevivalMod.Log.Msg($"[art export] done in {clock.Elapsed.TotalSeconds:0} s: {written} card pictures, {masks} masks, {frames} frames, " +
-                               $"{missing.Count} missing, {size / 1048576.0:0.0} MB -> {zipPath}");
+                               $"{icons} card icons, {missing.Count} missing, {size / 1048576.0:0.0} MB -> {zipPath}");
             Say(Loc.T("export.saved", "Card art saved ({size} MB)", ("size", (size / 1048576.0).ToString("0"))));
 #if !ANDROID_PORT
             try { Application.OpenURL("file:///" + Path.GetDirectoryName(zipPath).Replace('\\', '/')); } catch { }
