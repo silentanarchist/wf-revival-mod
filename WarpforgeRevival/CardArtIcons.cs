@@ -14,8 +14,6 @@ namespace WarpforgeRevival
     /// frame and art, for the Card Creator's preview (claude/card-icons-export.md):
     ///   card-icons/energy.png, armour.png      the cost and armour badges, without the number
     ///   card-icons/rarity-1.png … rarity-4.png the rarity gems (1 Common … 4 Legendary)
-    ///   card-icons/health.png, melee.png, ranged.png   only when the card draws them itself (they are then not part of
-    ///                                          the frame); the log says which it was
     ///   card-icons/keyword-&lt;id&gt;.png        each keyword's icon in rules text (the game's inline text sprites
     ///                                          "Atlas_trait_icon_&lt;id&gt;"; id = the Card_Trait/&lt;id&gt; text term)
     /// Badges and gems are taken from the game's card picture (BasicCardUI: a card on screen, else the loaded
@@ -124,24 +122,26 @@ namespace WarpforgeRevival
             var rarity = card.cardRarityHolderController;
             if ((object)rarity != null && Ui.Alive(rarity.cardRarityRenderer) && rarity.rarityLevelSprites != null)
             {
-                var p = map.Of(rarity.cardRarityRenderer.rectTransform);
+                var m = map.Of(rarity.cardRarityRenderer.rectTransform);
+                var p = Box("rarity");
                 var sprites = rarity.rarityLevelSprites;
                 for (int i = 0; i < sprites.Length && i < 4; i++)
                     if (Icon(read, put, $"card-icons/rarity-{i + 1}.png", sprites[i], p)) count++;
                 places["rarity"] = p;
+                RevivalMod.Log.Msg($"[art export] rarity: measured ({m.X:0}, {m.Y:0}) {m.W:0} x {m.H:0}; written {p.W:0} x {p.H:0} at its own aspect");
             }
             else RevivalMod.Log.Warning("[art export] the card has no rarity gem Image");
 
-            // the stat badges: the picture behind each number, when the card draws one (else it is part of the frame)
-            foreach (var (name, ctl) in new[] { ("energy", card.costCountersController), ("armour", card.armourCountersController),
-                                                ("health", card.healthCountersController), ("melee", card.meleeAttackCountersController),
-                                                ("ranged", card.rangeAttackCountersController) })
+            // the cost and armour badges: the picture behind the number. (Health, melee and ranged are part of the
+            // frames: 0.15.38 wrote a whole-card overlay for them, so they are no longer written, 0.15.39.)
+            foreach (var (name, ctl) in new[] { ("energy", card.costCountersController), ("armour", card.armourCountersController) })
             {
                 var img = BadgeImage(ctl);
-                if ((object)img == null) { RevivalMod.Log.Msg($"[art export] {name}: no badge picture of its own (drawn in the frame)"); continue; }
-                var p = map.Of(img.rectTransform);
+                if ((object)img == null) { RevivalMod.Log.Msg($"[art export] {name}: no badge picture found"); continue; }
+                var m = map.Of(img.rectTransform);
+                var p = Box(name);
                 if (Icon(read, put, $"card-icons/{name}.png", img.sprite, p)) { count++; places[name] = p; }
-                RevivalMod.Log.Msg($"[art export] {name}: badge '{img.gameObject.name}' sprite '{img.sprite.name}', at ({p.X:0}, {p.Y:0}) {p.W:0} x {p.H:0}");
+                RevivalMod.Log.Msg($"[art export] {name}: badge '{img.gameObject.name}' sprite '{img.sprite.name}' {img.sprite.rect.width:0} x {img.sprite.rect.height:0}; measured ({m.X:0}, {m.Y:0}) {m.W:0} x {m.H:0}; written {p.W:0} x {p.H:0}");
             }
             return count;
         }
@@ -168,11 +168,27 @@ namespace WarpforgeRevival
             return best;
         }
 
-        /// <summary>A sprite drawn at the size it has on the card, written as PNG.</summary>
+        /// <summary>Where the game draws each badge on an official card (centre and size, frame coordinates), as the
+        /// Card Creator measured them (claude/card-icons-export.md). 0.15.39: used instead of the size and place mapped
+        /// from the card on screen, which came out squashed and about 130 px to the right in 0.15.38.</summary>
+        private static Place Box(string name) => name switch
+        {
+            "energy" => new Place { X = 572, Y = 285, W = 128, H = 128 },
+            "armour" => new Place { X = 606, Y = 789, W = 100, H = 112 },
+            _ => new Place { X = 342, Y = 920, W = 74, H = 74 },        // the rarity gem
+        };
+
+        /// <summary>A sprite drawn as large as fits in <paramref name="p"/> at the sprite's own shape (never stretched),
+        /// written as PNG; <paramref name="p"/>'s size becomes the size written.</summary>
         private static bool Icon(Reader read, Action<string, byte[]> put, string name, Sprite s, Place p)
         {
             if (!Ui.Alive(s) || !Ui.Alive(s.texture)) return false;
-            int w = Math.Max(1, (int)Math.Round(p.W)), h = Math.Max(1, (int)Math.Round(p.H));
+            var tr = s.textureRect;
+            float aspect = tr.height > 0 ? tr.width / tr.height : 1f;
+            float fw = p.W, fh = p.H;
+            if (fw / Math.Max(1f, fh) > aspect) fw = fh * aspect; else fh = fw / Math.Max(0.01f, aspect);
+            p.W = fw; p.H = fh;
+            int w = Math.Max(1, (int)Math.Round(fw)), h = Math.Max(1, (int)Math.Round(fh));
             var rgba = read(s.texture, s.textureRect, w, h);
             put(name, ImageEncoders.Png(rgba, w, h, 4));
             return true;
