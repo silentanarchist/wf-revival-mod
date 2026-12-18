@@ -117,6 +117,8 @@ namespace WarpforgeRevival
         private static bool done;
         private static AssetBundle cardsBundle, artBundle;
         private static readonly Dictionary<string, Sprite> sprites = new Dictionary<string, Sprite>();
+        // a custom warlord's deck-screen portrait (0.15.40, claude/warlord-portrait-spec.md): card id -> its sprite
+        private static readonly Dictionary<string, Sprite> portraits = new Dictionary<string, Sprite>();
 
         /// <summary>Called every frame: once the game's own cards are in, the package's cards are added (once).</summary>
         internal static void Tick()
@@ -151,10 +153,13 @@ namespace WarpforgeRevival
             // AssetBundle.LoadAllAssets is stripped from this game's engine (MissingMethodException in 0.14.61), so each asset
             // is asked for by its name in the bundle (the GUID it is listed under), with LoadAllAssetsAsync as the fallback
             var arts = new Dictionary<string, string>();       // card id -> its picture's name in the art bundle
+            var portraitKeys = new Dictionary<string, string>(); // warlord id -> its portrait's name in the art bundle
             foreach (var card in root.GetProperty("cards").EnumerateArray())
             {
                 string id = card.GetProperty("id").GetString(), art = card.TryGetProperty("art", out var a) ? a.GetString() : null;
                 if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(art)) arts[id] = art;
+                if (!string.IsNullOrEmpty(id) && card.TryGetProperty("portrait", out var p) && p.ValueKind == JsonValueKind.String)
+                    portraitKeys[id] = p.GetString();
             }
 
             artBundle = AssetBundle.LoadFromFile(artFile);
@@ -167,6 +172,15 @@ namespace WarpforgeRevival
                 if ((object)sp == null) { RevivalMod.Log.Warning("[custom] no picture for " + kv.Key + " in the art bundle"); continue; }
                 sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
                 sprites[kv.Key] = sp;
+            }
+            foreach (var kv in portraitKeys)
+            {
+                Sprite sp = null;
+                try { sp = artBundle.LoadAsset(kv.Value, Il2CppType.Of<Sprite>())?.TryCast<Sprite>(); } catch (Exception e) { RevivalMod.Log.Warning("[custom] portrait " + kv.Key + ": " + e.Message); }
+                if ((object)sp == null) sp = FromAll<Sprite>(artBundle, "CustomPortrait_" + kv.Key);
+                if ((object)sp == null) { RevivalMod.Log.Warning("[custom] no portrait for " + kv.Key + " in the art bundle"); continue; }
+                sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
+                portraits[kv.Key] = sp;
             }
 
             cardsBundle = AssetBundle.LoadFromFile(cardsFile);
@@ -204,7 +218,7 @@ namespace WarpforgeRevival
             Version = version; CardCount = added;
             int total = 0;
             try { total = PlayerDataManager.singletonManager.allCardCollection.Count; } catch { }
-            RevivalMod.Log.Msg($"[custom] custom-card package v{version}: {added} card(s) added to the collection ({total} cards now), {sprites.Count} picture(s)");
+            RevivalMod.Log.Msg($"[custom] custom-card package v{version}: {added} card(s) added to the collection ({total} cards now), {sprites.Count} picture(s), {portraits.Count} warlord portrait(s)");
         }
 
         /// <summary>The fallback: every asset of a type in a bundle (loaded asynchronously, waited for), the one with that name
@@ -226,6 +240,65 @@ namespace WarpforgeRevival
             }
             catch (Exception e) { RevivalMod.Log.Warning("[custom] loading from the bundle: " + e.Message); }
             return null;
+        }
+
+        /// <summary>A custom warlord's own deck-screen portrait, or null (not a package warlord, or it has none).</summary>
+        internal static Sprite PortraitOf(RawCardScript card)
+        {
+            if (portraits.Count == 0 || (object)card == null) return null;
+            try
+            {
+                string id = card.uniqueId;
+                if (id != null && id.StartsWith(CustomCards.Prefix, StringComparison.Ordinal) && portraits.TryGetValue(id, out var sp) && Ui.Alive(sp))
+                    return sp;
+            }
+            catch { }
+            return null;
+        }
+
+        /// <summary>
+        /// The warlord's full-body portrait on the deck screens (deck info popup and panel, draft, Warlord Mastery,
+        /// onboarding): a custom warlord's own from the art bundle. Its card names an official warlord's portrait of its
+        /// army (package builder), which the game has just loaded and will release again as usual; only the picture shown
+        /// is swapped.
+        /// </summary>
+        [HarmonyPatch(typeof(RawCardScript), nameof(RawCardScript.fullHeroSprite), MethodType.Getter)]
+        private static class Portrait
+        {
+            private static void Postfix(RawCardScript __instance, ref Sprite __result)
+            {
+                var sp = PortraitOf(__instance);
+                if ((object)sp != null) __result = sp;
+            }
+        }
+
+        /// <summary>
+        /// The deck picker before matchmaking (Ranked, Skirmish, the event and tester modes) loads the warlord's portrait
+        /// reference itself, not through RawCardScript.fullHeroSprite: after it has shown a deck, a custom warlord's own
+        /// portrait replaces the stand-in.
+        /// </summary>
+        [HarmonyPatch]
+        private static class DeckPickerPortrait
+        {
+            private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+            {
+                yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.ChangeDeck));
+                yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.OnPreviousDeckButtonClick));
+                yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.OnNextDeckButtonClick));
+            }
+
+            private static void Postfix(RankedDeckSelector __instance)
+            {
+                if (portraits.Count == 0) return;
+                try
+                {
+                    var deck = __instance.currentDeck;            // all three set it to the deck they show
+                    var sp = PortraitOf((object)deck == null ? null : deck.deckHero);
+                    var img = __instance.warlordImage;
+                    if ((object)sp != null && Ui.Alive(img)) img.sprite = sp;
+                }
+                catch (Exception e) { RevivalMod.Log.Warning("[custom] deck picker portrait: " + e.Message); }
+            }
         }
 
         /// <summary>The picture a card display shows: a custom card's own, from the art bundle.</summary>
