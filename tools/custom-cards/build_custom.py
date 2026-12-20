@@ -5,7 +5,7 @@ usage: build_custom.py <out dir> <card json>... [--art DIR] [--version N]
 Writes, for each platform (pc, android):
   custom-cards_<platform>.bundle   the RawCardScript objects (+ the card MonoScripts), one per card, keyed by a GUID
   custom-art_<platform>.bundle     one Texture2D + Sprite per card (RGBA32, 1024 x 1024), keyed by the card's art GUID
-and custom-tester.json: {"version", "cards": [{"id", "name", "guid", "art", "shortId"}], "text": {id: {lang: {name, text, lore}}},
+and custom-tester.json: {"version", "cards": [{"id", "name", "guid", "art", "shortId", "portrait" (warlords with one)}], "text": {id: {lang: {name, text, lore}}},
 "updates": [{"id", "design", "guid", "text": {lang: {text}}}], "files": {platform: {name: {"size", "sha256"}}}}.
 
 Updates to official cards (approved designs with "updates", claude/official-card-updates.md; 2026-11-23): each is built
@@ -39,6 +39,8 @@ TEMPLATES = {'pc': CARDS_TEMPLATE, 'android': os.environ.get('WF_ALLCARDS_ANDROI
 ART_TEMPLATE = os.environ.get('WF_ART_TEMPLATE', os.path.join(GAME, 'Warpforge_Data', 'StreamingAssets', 'aa', 'StandaloneWindows64',
                                                               'genestealercultscardassets_assets_all.bundle'))
 ANDROID = 13
+HERO = 10                      # CardTypeOptions.Hero: a warlord
+PORTRAIT = 1024                # a warlord's deck-screen portrait in the package (the game's own are 2048; shown at about 1100)
 SHORT_ID_BASE = 90000          # cardShortId range reserved for custom cards (official ones end far below)
 # the rules of a card; everything else of an updated card stays the official card's (claude/official-card-updates.md)
 UPDATE_FIELDS = ('manaCost', 'meleeAttack', 'rangeAttack', 'maxHealth', 'armour', 'keyword', 'CardTraits', 'ShowTraits',
@@ -234,6 +236,7 @@ def build_cards(cards, art_guids, out, platform, updates=()):
     abt = ab.read_typetree()
     template = None
     pictures = {}          # (army, card type) -> an official card's picture GUID, the custom card's stand-in picture
+    portraits = {}         # army -> an official warlord's deck-screen portrait reference, a custom warlord's stand-in portrait
     official, pids = {}, {}     # official card id -> its layout / its object's path id in allcards (for updates)
     own_cab = [k for k, f in bf.files.items() if hasattr(f, 'objects')][0]
     for o in list(sf.objects.values()):
@@ -247,6 +250,9 @@ def build_cards(cards, art_guids, out, platform, updates=()):
                 if g:
                     pictures.setdefault((t.get('cardArmy'), t.get('cardType')), g)
                     pictures.setdefault((t.get('cardArmy'), None), g)
+                fh = t.get('fullHeroSpriteReference') or {}
+                if t.get('cardType') == HERO and fh.get('m_AssetGUID'):
+                    portraits.setdefault(t.get('cardArmy'), dict(fh))
                 if template is None:
                     template = o
             if o is not template:
@@ -266,6 +272,11 @@ def build_cards(cards, art_guids, out, platform, updates=()):
         layout = merge(template.read_typetree(), fill_art(copy.deepcopy(n), {k: stand_in for k in art_guids}, refs, used))
         layout['uniqueId'] = uid
         layout['cardShortId'] = c['shortId']
+        # a warlord's deck-screen portrait (claude/warlord-portrait-spec.md, 2026-12-17): the reference names an official
+        # warlord's portrait of its army, so every screen that loads it succeeds; the mod shows the custom portrait from
+        # the art bundle instead (CustomBundle: RawCardScript.fullHeroSprite and the deck picker)
+        if layout.get('cardType') == HERO and not (layout.get('fullHeroSpriteReference') or {}).get('m_AssetGUID') and portraits:
+            layout['fullHeroSpriteReference'] = dict(portraits.get(layout.get('cardArmy')) or next(iter(portraits.values())))
         layout['m_Script'] = template.read_typetree()['m_Script']
         obj = copy.copy(template)
         obj.path_id = pid_for('card', uid)
@@ -407,6 +418,36 @@ def build_art(cards, art_dir, out, platform):
             container.append((guid, {'preloadIndex': len(preload), 'preloadSize': 2, 'asset': {'m_FileID': 0, 'm_PathID': pid}}))
         preload += [{'m_FileID': 0, 'm_PathID': tex.path_id}, {'m_FileID': 0, 'm_PathID': spr.path_id}]
         built.append((uid, guid, tex.path_id, spr.path_id))
+        # the warlord's deck-screen portrait, made by the creator site from the card art (<id>-portrait.png, 2048 square,
+        # transparent around the figure); 1024 in the package, a sprite of the whole picture
+        port_png = portrait_file(c, art_dir)
+        if port_png:
+            pimg = Image.open(port_png).convert('RGBA')
+            if pimg.size != (PORTRAIT, PORTRAIT):
+                pimg = pimg.resize((PORTRAIT, PORTRAIT), Image.LANCZOS)
+            ptex = copy.copy(tex_t)
+            ptex.path_id = pid_for('ptex', uid)
+            sf.objects[ptex.path_id] = ptex
+            pt = ptex.read()
+            pt.m_Name = 'CustomPortrait_' + uid
+            pt.set_image(pimg, target_format=TextureFormat.RGBA32, mipmap_count=1)
+            pt.save()
+            pspr = copy.copy(spr_t)
+            pspr.path_id = pid_for('pspr', uid)
+            sf.objects[pspr.path_id] = pspr
+            ps = copy.deepcopy(templates['troop'])
+            ps['m_Name'] = 'CustomPortrait_' + uid
+            ps['m_Rect'] = {'x': 0.0, 'y': 0.0, 'width': float(PORTRAIT), 'height': float(PORTRAIT)}
+            ps['m_Pivot'] = {'x': 0.5, 'y': 0.5}
+            ps['m_RD']['texture'] = {'m_FileID': 0, 'm_PathID': ptex.path_id}
+            ps['m_RD']['alphaTexture'] = {'m_FileID': 0, 'm_PathID': 0}
+            ps['m_RD']['textureRect'] = {'x': 0.0, 'y': 0.0, 'width': float(PORTRAIT), 'height': float(PORTRAIT)}
+            ps['m_RD']['textureRectOffset'] = {'x': 0.0, 'y': 0.0}
+            pspr.save_typetree(ps)
+            pguid = guid_for('portrait', uid)
+            for pid in (ptex.path_id, pspr.path_id):
+                container.append((pguid, {'preloadIndex': len(preload), 'preloadSize': 2, 'asset': {'m_FileID': 0, 'm_PathID': pid}}))
+            preload += [{'m_FileID': 0, 'm_PathID': ptex.path_id}, {'m_FileID': 0, 'm_PathID': pspr.path_id}]
     del sf.objects[tex_t.path_id]
     del sf.objects[spr_t.path_id]
     abt['m_Name'] = abt['m_AssetBundleName'] = 'custom-art.bundle'
@@ -425,6 +466,14 @@ def build_art(cards, art_dir, out, platform):
     path = os.path.join(out, 'custom-art_%s.bundle' % platform)
     open(path, 'wb').write(data)
     return path, built
+
+
+def portrait_file(card, art_dir):
+    """A warlord's deck-screen portrait file (<id>-portrait.png next to its card art), or None."""
+    if (card.get('native') or {}).get('cardType') != HERO or not art_dir:
+        return None
+    path = os.path.join(art_dir, card['id'] + '-portrait.png')
+    return path if os.path.isfile(path) else None
 
 
 def verify(path, want_types):
@@ -509,6 +558,9 @@ def main():
                                   # is only ever created by another card (showInCollectionOptions 0) is not owned at all
                                   'cardType': c['native'].get('cardType', 0),
                                   'collection': c['native'].get('showInCollectionOptions', 5) != 0})
+        if portrait_file(c, art_dir):
+            # the portrait's key in the art bundle (its texture and sprite are named CustomPortrait_<id>)
+            manifest['cards'][-1]['portrait'] = guid_for('portrait', c['id'])
         # English from the design; other languages fall back to it until the creator site carries translations
         manifest['text'][c['id']] = {'en': {'name': c['name'], 'text': markup(c['text']), 'lore': c['lore']}}
     for u in updates:

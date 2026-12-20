@@ -22,14 +22,20 @@ namespace WarpforgeRevival
     {
         private const string GlobalChannel = "Global";
 
-        private sealed class Incoming { public long Id; public string Channel, Sender, Message; public bool History; }
+        private sealed class Incoming { public long Id; public string Channel, Sender, Message, Cid; public bool History; }
 
         private static readonly HttpClient Http = Net.Client(TimeSpan.FromSeconds(15));
         private static readonly ConcurrentQueue<Incoming> Inbox = new ConcurrentQueue<Incoming>();
-        // The text of a message this game has just sent. The game draws its own message on screen
-        // straight after sending it; that copy is skipped (LocalCopy), so the player sees their message
-        // only as the server sends it back - with blocked words starred out, as everyone else sees it.
-        private static string justSent;
+        // The messages this game has sent (their cid). The game draws its own message on screen straight after
+        // sending it (SendChatMessage adds it to its chat cache itself; it never goes through
+        // ProcessReceivedChatMessage), so the server's copy of the same message is not shown a second time
+        // (0.15.40; until then the copy was skipped only when the text came back byte for byte the same).
+        private static readonly ConcurrentDictionary<string, byte> ownCids = new ConcurrentDictionary<string, byte>();
+        // "Message not sent" notes, shown in the chat on the main thread: (channel, text)
+        private static readonly ConcurrentQueue<(string channel, string text)> Notes = new ConcurrentQueue<(string, string)>();
+        // a message that could not reach the server is sent again after these waits (seconds), with the same cid so
+        // the server keeps it once (0.15.40: a short connection drop lost the message for everyone but the sender)
+        private static readonly int[] RetryWaits = { 2, 5, 10 };
         private static volatile bool pollSoon;
         private static string server;
         private static ChatGlobalManager manager;
@@ -127,19 +133,9 @@ namespace WarpforgeRevival
                     string sender = "";
                     try { if (Ui.Alive(manager)) sender = manager.PlayerId ?? ""; } catch { }
                     string cid = Guid.NewGuid().ToString("N");
-                    justSent = text;
+                    ownCids[cid] = 0;
                     RevivalMod.Log.Msg($"[chat] sending to {channelName} ({text.Length} characters)");
-                    Task.Run(async () =>
-                    {
-                        try
-                        {
-                            using var body = Body(w => { w.WriteString("channel", channelName); w.WriteString("sender", sender); w.WriteString("message", text); w.WriteString("cid", cid); });
-                            using var reply = await Post("/playfab/Revival/ChatSend", body);
-                            if (!reply.IsSuccessStatusCode) RevivalMod.Log.Warning($"[chat] the server refused the message ({(int)reply.StatusCode})");
-                            else pollSoon = true;             // fetch it back straight away
-                        }
-                        catch (Exception e) { RevivalMod.Log.Warning("[chat] message not sent: " + e.Message); }
-                    });
+                    Task.Run(() => Send(channelName, sender, text, cid));
                     __result = true;
                     return false;                     // nothing goes through Photon
                 }
@@ -149,6 +145,52 @@ namespace WarpforgeRevival
                     return true;
                 }
             }
+        }
+
+        /// <summary>
+        /// Posts one chat message, trying again after a short wait when it could not reach the server (no answer,
+        /// a dropped connection, a server error). A refusal (signed out, too many messages, not allowed) is not
+        /// retried. When the message did not get through, the player is told in the chat: the game already shows
+        /// it on their screen, so otherwise they would think everyone saw it.
+        /// </summary>
+        private static async Task Send(string channel, string sender, string text, string cid)
+        {
+            string why = null;
+            for (int attempt = 0; ; attempt++)
+            {
+                int status = 0;
+                try
+                {
+                    using var body = Body(w => { w.WriteString("channel", channel); w.WriteString("sender", sender); w.WriteString("message", text); w.WriteString("cid", cid); });
+                    using var reply = await Post("/playfab/Revival/ChatSend", body);
+                    status = (int)reply.StatusCode;
+                    if (reply.IsSuccessStatusCode)
+                    {
+                        if (attempt > 0) RevivalMod.Log.Msg($"[chat] message sent on try {attempt + 1}");
+                        pollSoon = true;                     // fetch it back straight away
+                        return;
+                    }
+                    why = "the server refused it (" + status + ")";
+                }
+                catch (Exception e) { why = e.Message; }
+                bool retry = status == 0 || status == 408 || status >= 500;
+                if (!retry || attempt >= RetryWaits.Length) break;
+                RevivalMod.Log.Warning($"[chat] message not sent ({why}); trying again in {RetryWaits[attempt]} s");
+                await Task.Delay(RetryWaits[attempt] * 1000);
+            }
+            RevivalMod.Log.Warning("[chat] message not sent: " + why);
+            ownCids.TryRemove(cid, out _);
+            Notes.Enqueue((channel, why != null && why.StartsWith("the server refused it (429", StringComparison.Ordinal)
+                ? Loc.T("chat.notSentTooMany", "Your last message was not sent: too many messages. Wait a moment and send it again.")
+                : Loc.T("chat.notSent", "Your last message was not sent: the server could not be reached. Check your connection and send it again.")));
+        }
+
+        /// <summary>A "message not sent" note in the chat, as a system line only this player sees.</summary>
+        private static void ShowNote(ChatGlobalManager m, string channel, string text)
+        {
+            var data = new ChatMessageData(ChatMessageType.Announcement, "", "", "", "", "", "", text);
+            data.timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            m.ProcessReceivedChatMessage(data, "", "", channel);
         }
 
         // ---------------------------------------------------------------- longer messages (0.14.15)
@@ -258,29 +300,6 @@ namespace WarpforgeRevival
                         chatMessage.timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 }
                 catch (Exception e) { RevivalMod.Log.Warning("[chat] timestamp: " + e.Message); }
-            }
-        }
-
-        /// <summary>
-        /// Right after sending, the game hands its own message to ProcessReceivedChatMessage to
-        /// show it. That one call is skipped; the server's copy (filtered) is shown when it comes back.
-        /// </summary>
-        [HarmonyPatch(typeof(ChatGlobalManager), nameof(ChatGlobalManager.ProcessReceivedChatMessage))]
-        private static class LocalCopy
-        {
-            private static bool Prefix(string message)
-            {
-                try
-                {
-                    string sent = justSent;
-                    if (sent != null && message == sent)
-                    {
-                        justSent = null;
-                        return false;
-                    }
-                }
-                catch (Exception e) { RevivalMod.Log.Warning("[chat] " + e.Message); }
-                return true;
             }
         }
 
@@ -487,6 +506,7 @@ namespace WarpforgeRevival
                             Channel = m.GetProperty("channel").GetString(),
                             Sender = m.GetProperty("sender").GetString() ?? "",
                             Message = m.GetProperty("message").GetString(),
+                            Cid = m.TryGetProperty("cid", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null,
                             History = history,
                         });
                         n++;
@@ -553,6 +573,8 @@ namespace WarpforgeRevival
 
         private static void Show(ChatGlobalManager m, Incoming msg)
         {
+            // this game's own message, already on screen since it was sent (the history after a new sign-in shows it again)
+            if (!msg.History && !string.IsNullOrEmpty(msg.Cid) && ownCids.TryRemove(msg.Cid, out _)) return;
             var data = m.ParseChatMessage(msg.Message);
             if ((object)data == null) return;
             if (msg.History && !Shown(data.type)) return;
@@ -607,6 +629,12 @@ namespace WarpforgeRevival
                     }
                 }
                 catch (Exception e) { RevivalMod.Log.Warning("[chat] could not open the Global channel: " + e.Message); }
+            }
+
+            while (Notes.TryDequeue(out var note))
+            {
+                try { ShowNote(m, note.channel, note.text); }
+                catch (Exception e) { RevivalMod.Log.Warning("[chat] could not show the not-sent note: " + e.Message); }
             }
 
             int budget = 60;
