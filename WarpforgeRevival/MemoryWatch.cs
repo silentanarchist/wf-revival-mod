@@ -35,7 +35,6 @@ namespace WarpforgeRevival
             bool first = exits == null;
             next = now + Every;
             Log("every 5 minutes");
-            if (!first) HookCount.Report("every 5 minutes");      // tester builds; written only when the list changed (so a crashed run's log has it)
             if (first) RecentExits();              // logged once, a minute after the start
             if (!lowHooked) HookLowMemory();
         }

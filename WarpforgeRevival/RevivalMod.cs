@@ -26,9 +26,9 @@ namespace WarpforgeRevival
     public class RevivalMod : MelonMod
     {
         #if ANDROID_PORT
-        public const string Version = "0.15.47.2-a";
+        public const string Version = "0.15.47.3-a";
 #else
-        public const string Version = "0.15.47.2-w";
+        public const string Version = "0.15.47.3-w";
 #endif
 
         /// <summary>
@@ -219,7 +219,7 @@ namespace WarpforgeRevival
             PlayerReports.OnGUI();
         }
 
-        public override void OnApplicationQuit() { if (!inactive) { HookCount.Report("as the game closes"); BugReport.End(); } }
+        public override void OnApplicationQuit() { if (!inactive) BugReport.End(); }
 
         /// <summary>A scene was loaded: follow its window manager's window and tab changes (MenuEvents).</summary>
         public override void OnSceneWasInitialized(int buildIndex, string sceneName) { if (!inactive) { MenuEvents.SceneReady(); MemoryWatch.SceneReady(sceneName); } }

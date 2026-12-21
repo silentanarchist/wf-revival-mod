@@ -679,7 +679,6 @@ namespace WarpforgeRevival
                 Open = true;
                 BlockGame(true);
                 RevivalMod.Log.Msg("[bugs] report window opened (" + draft.Kind + ")");
-                HookCount.Report("at this bug report");      // tester builds: which hooks have not run (in the report's log)
             }
 
             internal static void Hide() { Open = false; d = null; BlockGame(false); }
