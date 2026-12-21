@@ -26,9 +26,9 @@ namespace WarpforgeRevival
     public class RevivalMod : MelonMod
     {
         #if ANDROID_PORT
-        public const string Version = "0.15.45-a";
+        public const string Version = "0.15.46-a";
 #else
-        public const string Version = "0.15.45-w";
+        public const string Version = "0.15.46-w";
 #endif
 
         /// <summary>
@@ -163,6 +163,7 @@ namespace WarpforgeRevival
             Cards.StartSync();
             CardsCheck.Start();              // tells the player when the server's card data is newer than this run's (0.15.30)
 #if !ANDROID_PORT   // Windows only
+            ConsoleQuickEdit.Apply();        // a click or selection in the console window no longer freezes the game (0.15.46)
             NoSteam.Apply(HarmonyInstance);
 #endif
             DraftPacks.Apply(HarmonyInstance);
