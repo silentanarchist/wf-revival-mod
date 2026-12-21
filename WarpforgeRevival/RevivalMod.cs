@@ -26,9 +26,9 @@ namespace WarpforgeRevival
     public class RevivalMod : MelonMod
     {
         #if ANDROID_PORT
-        public const string Version = "0.15.42-a";
+        public const string Version = "0.15.43-a";
 #else
-        public const string Version = "0.15.42-w";
+        public const string Version = "0.15.43-w";
 #endif
 
         /// <summary>
