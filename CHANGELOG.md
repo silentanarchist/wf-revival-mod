@@ -8,6 +8,9 @@ Changes made on the server take effect for everyone at once; the ones listed her
 
 ## Unreleased
 
+### Fixes
+- **Clicking into the mod's console window no longer freezes the game** (Windows). Selecting text in that window used to stop the game until the selection was cleared.
+
 ## 0.15.45 - 2026-12-20
 
 ### New
