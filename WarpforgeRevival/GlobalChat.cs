@@ -77,118 +77,87 @@ namespace WarpforgeRevival
             return new StringContent(Encoding.UTF8.GetString(ms.ToArray()), Encoding.UTF8, "application/json");
         }
 
-        // ---------------------------------------------------------------- translating (0.15.41, 0.15.42)
-        // Tapping a chat message translates it into the game's language (ChatMessageUI.OnMessageClicked ->
-        // TranslateMessage -> ChatMessageData.Translate). The game asked Everguild's Google Apps Script through I2's
-        // GoogleTranslation, which is gone; the revival server translates it instead (/Revival/ChatTranslate, the
-        // owner's own script, one call per text and language).
-        // 0.15.41 hooked only ChatMessageData.Translate, and on the owner's PC the tap never reached it (no request
-        // came to the server; the message stayed on "translating"): on PC the call is evidently compiled into its
-        // caller. 0.15.42 also takes the tap itself (OnMessageClicked, called by the button, so never compiled in):
-        // when the message is left "translating" and this mod has not started it, the mod translates it.
+        // ---------------------------------------------------------------- translating (0.15.44)
+        // Tapping a chat message translates it into the game's language: ChatMessageUI.OnMessageClicked ->
+        // TranslateMessage -> ChatMessageData.Translate -> I2's GoogleTranslation, which calls Everguild's Google Apps
+        // Script. That script is gone; the revival server translates instead (/Revival/ChatTranslate, the owner's own
+        // script, one call per text and language).
+        // The hook is on TranslateMessage, which replaces the game's whole step:
+        //  - on PC the body of ChatMessageData.Translate is compiled into TranslateMessage (no call to it in
+        //    GameAssembly.dll at 0x655FA0), so a hook on Translate never runs there (0.15.41);
+        //  - the game's own attempt fails at once (the old script address is still set): the message goes back to
+        //    "not translating" before the tap returns, while its text still says "(Translating)", which is why a check
+        //    after the tap found nothing to do (0.15.42).
+        // TranslateMessage is a real function on PC and Android (OnMessageClicked calls it).
         private static readonly HashSet<IntPtr> translating = new HashSet<IntPtr>();
 
-        /// <summary>Translates a chat message through the server, then sets its translation (or puts it back) and calls done.</summary>
-        private static void StartTranslation(ChatMessageData data, Action<bool> done, string via)
-        {
-            string text, lang;
-            try
-            {
-                if (translating.Contains(data.Pointer)) return;
-                text = data.msg;
-                lang = Il2CppI2.Loc.LocalizationManager.CurrentLanguageCode ?? "en";
-                if (string.IsNullOrWhiteSpace(text)) { RevivalMod.Log.Warning("[chat] translate (" + via + "): the message has no text"); return; }
-                translating.Add(data.Pointer);
-                data.translationStatus = ChatMessageData.ChatMessageTranslation.Translating;
-            }
-            catch (Exception e) { RevivalMod.Log.Warning("[chat] translate (" + via + "): " + e.Message); return; }
-            RevivalMod.Log.Msg($"[chat] translating a message ({text.Length} characters) into {lang} ({via})");
-            Task.Run(async () =>
-            {
-                string result = null, why = null;
-                try
-                {
-                    using var body = Body(w => { w.WriteString("text", text); w.WriteString("to", lang); });
-                    using var reply = await Post("/playfab/Revival/ChatTranslate", body);
-                    string json = await reply.Content.ReadAsStringAsync();
-                    if (reply.IsSuccessStatusCode)
-                    {
-                        using var doc = JsonDocument.Parse(json);
-                        if (doc.RootElement.TryGetProperty("data", out var d) && d.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
-                            result = t.GetString();
-                    }
-                    if (result == null) why = "the server answered " + (int)reply.StatusCode;
-                }
-                catch (Exception e) { why = e.Message; }
-                PlayFabTransport.OnMainThread(() =>
-                {
-                    try
-                    {
-                        translating.Remove(data.Pointer);
-                        if (result != null)
-                        {
-                            data.translatedMessage = result;
-                            data.translationStatus = ChatMessageData.ChatMessageTranslation.Translated;
-                            RevivalMod.Log.Msg("[chat] message translated");
-                        }
-                        else
-                        {
-                            RevivalMod.Log.Warning("[chat] could not translate a message: " + why);
-                            data.translationStatus = ChatMessageData.ChatMessageTranslation.Normal;
-                        }
-                        done?.Invoke(result != null);
-                    }
-                    catch (Exception e) { RevivalMod.Log.Warning("[chat] translate: " + e.Message); }
-                });
-            });
-        }
-
-        [HarmonyPatch(typeof(ChatMessageData), nameof(ChatMessageData.Translate))]
+        [HarmonyPatch(typeof(ChatMessageUI), nameof(ChatMessageUI.TranslateMessage))]
         private static class Translate
         {
-            private static bool Prefix(ChatMessageData __instance, Il2CppSystem.Action onSuccess, Il2CppSystem.Action onFail)
+            private static bool Prefix(ChatMessageUI __instance)
             {
                 if (server == null) return true;
-                StartTranslation(__instance, ok => { if (ok) onSuccess?.Invoke(); else onFail?.Invoke(); }, "Translate");
-                return false;
-            }
-        }
-
-        // 0.15.43: 0.15.42's postfix on OnMessageClicked did not run either on the owner's PC (the message showed
-        // "(Translating)", no log line, no request): the button evidently calls TranslateMessage itself. The mod now
-        // looks after TranslateMessage and after SetMessageText (which every redraw of a message goes through, the
-        // "(Translating)" one included), so whichever way the game gets there, a message left "translating" that the
-        // mod did not start is translated through the server.
-        [HarmonyPatch]
-        private static class TranslateTap
-        {
-            private static bool told;
-
-            private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
-            {
-                yield return AccessTools.Method(typeof(ChatMessageUI), nameof(ChatMessageUI.OnMessageClicked));
-                yield return AccessTools.Method(typeof(ChatMessageUI), nameof(ChatMessageUI.TranslateMessage));
-                yield return AccessTools.Method(typeof(ChatMessageUI), nameof(ChatMessageUI.SetMessageText));
-            }
-
-            private static void Postfix(ChatMessageUI __instance, System.Reflection.MethodBase __originalMethod)
-            {
-                if (server == null) return;
                 try
                 {
                     var data = __instance.CurrentMessage;
-                    if ((object)data == null || data.translationStatus != ChatMessageData.ChatMessageTranslation.Translating) return;
-                    if (translating.Contains(data.Pointer)) return;          // already being translated by the mod
-                    if (!told) { told = true; RevivalMod.Log.Msg("[chat] a message waits for its translation; seen after " + __originalMethod?.Name); }
+                    // the game's own rule: only a message that is not translated or being translated yet
+                    if ((object)data == null || data.translationStatus != ChatMessageData.ChatMessageTranslation.Normal) return false;
+                    string text = data.msg;
+                    if (string.IsNullOrWhiteSpace(text)) return false;
+                    string lang = Il2CppI2.Loc.LocalizationManager.CurrentLanguageCode ?? "en";
                     var ui = __instance;
-                    StartTranslation(data, ok =>
+                    translating.Add(data.Pointer);
+                    data.translationStatus = ChatMessageData.ChatMessageTranslation.Translating;
+                    RevivalMod.Log.Msg($"[chat] translating a message ({text.Length} characters) into {lang}");
+                    Task.Run(async () =>
                     {
-                        if (!Ui.Alive(ui)) return;
-                        ui.SetMessageText();
-                        ui.OnMessageUpdated?.Invoke();
-                    }, __originalMethod?.Name ?? "tap");
+                        string result = null, why = null;
+                        try
+                        {
+                            using var body = Body(w => { w.WriteString("text", text); w.WriteString("to", lang); });
+                            using var reply = await Post("/playfab/Revival/ChatTranslate", body);
+                            string json = await reply.Content.ReadAsStringAsync();
+                            if (reply.IsSuccessStatusCode)
+                            {
+                                using var doc = JsonDocument.Parse(json);
+                                if (doc.RootElement.TryGetProperty("data", out var d) && d.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                                    result = t.GetString();
+                            }
+                            if (result == null) why = "the server answered " + (int)reply.StatusCode;
+                        }
+                        catch (Exception e) { why = e.Message; }
+                        PlayFabTransport.OnMainThread(() =>
+                        {
+                            try
+                            {
+                                translating.Remove(data.Pointer);
+                                if (result != null)
+                                {
+                                    data.translatedMessage = result;
+                                    data.translationStatus = ChatMessageData.ChatMessageTranslation.Translated;
+                                    RevivalMod.Log.Msg("[chat] message translated");
+                                }
+                                else
+                                {
+                                    RevivalMod.Log.Warning("[chat] could not translate a message: " + why);
+                                    data.translationStatus = ChatMessageData.ChatMessageTranslation.Normal;
+                                }
+                                // as the game's own UpdateMessage: redraw the message and tell the chat list
+                                if (Ui.Alive(ui) && (object)ui.CurrentMessage != null && ui.CurrentMessage.Pointer == data.Pointer)
+                                {
+                                    ui.SetMessageText();
+                                    ui.OnMessageUpdated?.Invoke();
+                                }
+                            }
+                            catch (Exception e) { RevivalMod.Log.Warning("[chat] translate: " + e.Message); }
+                        });
+                    });
+                    // as the game does right after starting: show "(Translating)" and tell the chat list
+                    __instance.SetMessageText();
+                    __instance.OnMessageUpdated?.Invoke();
                 }
-                catch (Exception e) { RevivalMod.Log.Warning("[chat] translate (tap): " + e.Message); }
+                catch (Exception e) { RevivalMod.Log.Warning("[chat] translate: " + e.Message); }
+                return false;
             }
         }
 
