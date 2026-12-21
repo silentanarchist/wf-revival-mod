@@ -91,6 +91,27 @@ namespace WarpforgeRevival
         // TranslateMessage is a real function on PC and Android (OnMessageClicked calls it).
         private static readonly HashSet<IntPtr> translating = new HashSet<IntPtr>();
 
+        /// <summary>
+        /// Redraws every message row that shows this message, as the game's own UpdateMessage does for its row
+        /// (SetMessageText, then OnMessageUpdated so the list lays it out again). The chat list reuses its rows
+        /// (ChatContentView, UpdateViewsHolder "newOrRecycled"): by the time the answer comes, the row that was tapped
+        /// can show another message and this one can be in another row (0.15.44 redrew only the tapped row, and the
+        /// translated message kept showing "(Translating)").
+        /// </summary>
+        private static void RedrawMessage(ChatMessageData data)
+        {
+            int n = 0;
+            foreach (var row in UnityEngine.Object.FindObjectsOfType<ChatMessageUI>())
+            {
+                var shown = row.CurrentMessage;
+                if ((object)shown == null || shown.Pointer != data.Pointer) continue;
+                row.SetMessageText();
+                row.OnMessageUpdated?.Invoke();
+                n++;
+            }
+            if (n == 0) RevivalMod.Log.Msg("[chat] the translated message is not on screen now; it shows translated when it comes back into view");
+        }
+
         [HarmonyPatch(typeof(ChatMessageUI), nameof(ChatMessageUI.TranslateMessage))]
         private static class Translate
         {
@@ -105,7 +126,6 @@ namespace WarpforgeRevival
                     string text = data.msg;
                     if (string.IsNullOrWhiteSpace(text)) return false;
                     string lang = Il2CppI2.Loc.LocalizationManager.CurrentLanguageCode ?? "en";
-                    var ui = __instance;
                     translating.Add(data.Pointer);
                     data.translationStatus = ChatMessageData.ChatMessageTranslation.Translating;
                     RevivalMod.Log.Msg($"[chat] translating a message ({text.Length} characters) into {lang}");
@@ -142,12 +162,7 @@ namespace WarpforgeRevival
                                     RevivalMod.Log.Warning("[chat] could not translate a message: " + why);
                                     data.translationStatus = ChatMessageData.ChatMessageTranslation.Normal;
                                 }
-                                // as the game's own UpdateMessage: redraw the message and tell the chat list
-                                if (Ui.Alive(ui) && (object)ui.CurrentMessage != null && ui.CurrentMessage.Pointer == data.Pointer)
-                                {
-                                    ui.SetMessageText();
-                                    ui.OnMessageUpdated?.Invoke();
-                                }
+                                RedrawMessage(data);
                             }
                             catch (Exception e) { RevivalMod.Log.Warning("[chat] translate: " + e.Message); }
                         });
