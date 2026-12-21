@@ -154,24 +154,39 @@ namespace WarpforgeRevival
             }
         }
 
-        [HarmonyPatch(typeof(ChatMessageUI), nameof(ChatMessageUI.OnMessageClicked))]
+        // 0.15.43: 0.15.42's postfix on OnMessageClicked did not run either on the owner's PC (the message showed
+        // "(Translating)", no log line, no request): the button evidently calls TranslateMessage itself. The mod now
+        // looks after TranslateMessage and after SetMessageText (which every redraw of a message goes through, the
+        // "(Translating)" one included), so whichever way the game gets there, a message left "translating" that the
+        // mod did not start is translated through the server.
+        [HarmonyPatch]
         private static class TranslateTap
         {
-            private static void Postfix(ChatMessageUI __instance)
+            private static bool told;
+
+            private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
+            {
+                yield return AccessTools.Method(typeof(ChatMessageUI), nameof(ChatMessageUI.OnMessageClicked));
+                yield return AccessTools.Method(typeof(ChatMessageUI), nameof(ChatMessageUI.TranslateMessage));
+                yield return AccessTools.Method(typeof(ChatMessageUI), nameof(ChatMessageUI.SetMessageText));
+            }
+
+            private static void Postfix(ChatMessageUI __instance, System.Reflection.MethodBase __originalMethod)
             {
                 if (server == null) return;
                 try
                 {
                     var data = __instance.CurrentMessage;
                     if ((object)data == null || data.translationStatus != ChatMessageData.ChatMessageTranslation.Translating) return;
-                    if (translating.Contains(data.Pointer)) return;          // already ours (the Translate hook ran)
+                    if (translating.Contains(data.Pointer)) return;          // already being translated by the mod
+                    if (!told) { told = true; RevivalMod.Log.Msg("[chat] a message waits for its translation; seen after " + __originalMethod?.Name); }
                     var ui = __instance;
                     StartTranslation(data, ok =>
                     {
                         if (!Ui.Alive(ui)) return;
                         ui.SetMessageText();
                         ui.OnMessageUpdated?.Invoke();
-                    }, "tap");
+                    }, __originalMethod?.Name ?? "tap");
                 }
                 catch (Exception e) { RevivalMod.Log.Warning("[chat] translate (tap): " + e.Message); }
             }
