@@ -8,8 +8,10 @@ Changes made on the server take effect for everyone at once; the ones listed her
 
 ## Unreleased
 
+## 0.15.47 - 2026-12-21
+
 ### Fixes
-- **Opening a deck picker no longer crashes the game.** Since 0.15.45, choosing Classic, Ranked, Skirmish or a test mode could close the game with a .NET error.
+- **Opening a deck picker no longer crashes the game.** Since 0.15.45, choosing Classic, Ranked or Skirmish could close the game with a .NET error.
 - **Clicking into the mod's console window no longer freezes the game** (Windows). Selecting text in that window used to stop the game until the selection was cleared.
 
 ## 0.15.45 - 2026-12-20
