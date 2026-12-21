@@ -276,13 +276,24 @@ namespace WarpforgeRevival
         /// The deck picker before matchmaking (Ranked, Skirmish, the event and tester modes) loads the warlord's portrait
         /// reference itself, not through RawCardScript.fullHeroSprite: after it has shown a deck, a custom warlord's own
         /// portrait replaces the stand-in.
+        ///
+        /// Hooked on the methods that show a deck, NOT on RankedDeckSelector.ChangeDeck itself (0.15.47): ChangeDeck takes
+        /// a Nullable&lt;CardArmy&gt; by value (8 bytes in a register), and the interop's hook stub for it reads that
+        /// argument as a pointer to an object. In 0.15.40 to 0.15.46 every call of ChangeDeck (opening any deck picker:
+        /// Classic, Ranked, Skirmish, the tester modes) therefore crashed the game in the .NET runtime ("internal error in
+        /// the .NET Runtime", coreclr ProcessCLRException; the owner's crash dump of 2026-12-21 shows ChangeArmy ->
+        /// ChangeDeck -> the interop stub -> the runtime turning the access violation into a NullReferenceException and
+        /// failing). Its two callers (Initialize, ChangeArmy) and the three methods with their own copy of its code
+        /// (previous / next deck, picking a deck in the list) have plain arguments.
         /// </summary>
         [HarmonyPatch]
         private static class DeckPickerPortrait
         {
             private static IEnumerable<System.Reflection.MethodBase> TargetMethods()
             {
-                yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.ChangeDeck));
+                yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.Initialize));
+                yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.ChangeArmy));
+                yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector._OnSelectDeckButtonClick_b__32_0));
                 yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.OnPreviousDeckButtonClick));
                 yield return AccessTools.Method(typeof(RankedDeckSelector), nameof(RankedDeckSelector.OnNextDeckButtonClick));
             }
@@ -292,7 +303,7 @@ namespace WarpforgeRevival
                 if (portraits.Count == 0) return;
                 try
                 {
-                    var deck = __instance.currentDeck;            // all three set it to the deck they show
+                    var deck = __instance.currentDeck;            // each of them sets it to the deck it shows
                     var sp = PortraitOf((object)deck == null ? null : deck.deckHero);
                     var img = __instance.warlordImage;
                     if ((object)sp != null && Ui.Alive(img)) img.sprite = sp;
