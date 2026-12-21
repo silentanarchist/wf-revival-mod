@@ -8,11 +8,11 @@ Changes made on the server take effect for everyone at once; the ones listed her
 
 ## Unreleased
 
-## 0.15.40 - 2026-12-20
+## 0.15.41 - 2026-12-20
 
 ### New
+- **Chat translation works again:** tap a chat message to translate it into your game's language.
 - **Export card art also saves the card icons:** Settings > Mod > Export card art now includes the Energy and armour badges, the rarity gems and every keyword icon, so the Card Creator's card preview can draw them. Export again to get them.
-- **Testers: custom warlords show their portrait.** The deck picker before matchmaking and the deck info screens show a custom warlord's own full-body picture, like official warlords.
 
 ### Fixes
 - **Chat messages no longer get lost on a shaky connection.** A message that cannot reach the server is sent again a few times. If it still does not get through, the chat says so, instead of showing it on your screen as if everyone had seen it.

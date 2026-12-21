@@ -77,6 +77,69 @@ namespace WarpforgeRevival
             return new StringContent(Encoding.UTF8.GetString(ms.ToArray()), Encoding.UTF8, "application/json");
         }
 
+        // ---------------------------------------------------------------- translating (0.15.41)
+        // Tapping a chat message translates it into the game's language (ChatMessageData.Translate). The game asked
+        // Everguild's Google Apps Script through I2's GoogleTranslation, which is gone; the revival server translates
+        // it instead (/Revival/ChatTranslate, the owner's own script, one call per text and language) and the game's
+        // own success / failure steps run as before: translatedMessage and Translated on success, back to Normal on
+        // failure, then the callbacks the chat window passed.
+        [HarmonyPatch(typeof(ChatMessageData), nameof(ChatMessageData.Translate))]
+        private static class Translate
+        {
+            private static bool Prefix(ChatMessageData __instance, Il2CppSystem.Action onSuccess, Il2CppSystem.Action onFail)
+            {
+                if (server == null) return true;
+                var data = __instance;
+                string text = null, lang = "en";
+                try
+                {
+                    text = data.msg;
+                    lang = Il2CppI2.Loc.LocalizationManager.CurrentLanguageCode ?? "en";
+                    data.translationStatus = ChatMessageData.ChatMessageTranslation.Translating;
+                }
+                catch (Exception e) { RevivalMod.Log.Warning("[chat] translate: " + e.Message); return true; }
+                if (string.IsNullOrWhiteSpace(text)) return true;
+                Task.Run(async () =>
+                {
+                    string result = null, why = null;
+                    try
+                    {
+                        using var body = Body(w => { w.WriteString("text", text); w.WriteString("to", lang); });
+                        using var reply = await Post("/playfab/Revival/ChatTranslate", body);
+                        string json = await reply.Content.ReadAsStringAsync();
+                        if (reply.IsSuccessStatusCode)
+                        {
+                            using var doc = JsonDocument.Parse(json);
+                            if (doc.RootElement.TryGetProperty("data", out var d) && d.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                                result = t.GetString();
+                        }
+                        if (result == null) why = "the server answered " + (int)reply.StatusCode;
+                    }
+                    catch (Exception e) { why = e.Message; }
+                    PlayFabTransport.OnMainThread(() =>
+                    {
+                        try
+                        {
+                            if (result != null)
+                            {
+                                data.translatedMessage = result;
+                                data.translationStatus = ChatMessageData.ChatMessageTranslation.Translated;
+                                onSuccess?.Invoke();
+                            }
+                            else
+                            {
+                                RevivalMod.Log.Warning("[chat] could not translate a message: " + why);
+                                data.translationStatus = ChatMessageData.ChatMessageTranslation.Normal;
+                                onFail?.Invoke();
+                            }
+                        }
+                        catch (Exception e) { RevivalMod.Log.Warning("[chat] translate: " + e.Message); }
+                    });
+                });
+                return false;
+            }
+        }
+
         // ---------------------------------------------------------------- reporting
         // "Report message" on a player in the chat only went to the game's analytics service; it goes
         // to the server instead, where admins see it on the creator site.
