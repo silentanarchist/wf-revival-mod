@@ -16,7 +16,7 @@ namespace WarpforgeRevival
     /// starts 8 bytes before a page end, crashed the Galaxy Tab S7 and the Pixel 8 Pro; none of the 220 hooks that
     /// worked crosses a page). Such a hook is now skipped with an error naming it, instead of being installed.
     ///
-    /// Both platforms (0.15.48.1, claude/hook-audit-2026-12-21.md): a hook on a game method that takes a Nullable or
+    /// Both platforms (0.15.47.2, claude/hook-audit-2026-12-21.md): a hook on a game method that takes a Nullable or
     /// another generic / non-plain struct BY VALUE IN A REGISTER is refused. The interop layer stands for such a struct
     /// with a class (it derives from Il2CppSystem.ValueType), so its hook stub reads the argument as a pointer, while
     /// the game passes a small struct as the value itself: 0.15.40 to 0.15.46 crashed in the .NET runtime on every call
