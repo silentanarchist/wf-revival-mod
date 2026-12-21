@@ -7,7 +7,7 @@ using HarmonyLib;
 namespace WarpforgeRevival
 {
     /// <summary>
-    /// Tester builds only (0.15.47.2, claude/hook-audit-2026-12-21.md): notes which hooked game methods have run at least
+    /// Tester builds only (0.15.48.1, claude/hook-audit-2026-12-21.md): notes which hooked game methods have run at least
     /// once, and writes the ones that have not into the log when a bug report is opened and when the game closes.
     ///
     /// Why: a hook on a method the game never calls, or one the compiler folded into its callers (differently on PC and
@@ -27,7 +27,7 @@ namespace WarpforgeRevival
         private static readonly object gate = new object();
         private static int lastReported = -1;
 
-        /// <summary>A tester build has a fourth version number (0.15.47.2); a main build has three.</summary>
+        /// <summary>A tester build has a fourth version number (0.15.48.1); a main build has three.</summary>
         internal static bool TesterBuild
         {
             get
