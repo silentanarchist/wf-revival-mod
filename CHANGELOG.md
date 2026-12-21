@@ -8,7 +8,7 @@ Changes made on the server take effect for everyone at once; the ones listed her
 
 ## Unreleased
 
-## 0.15.41 - 2026-12-20
+## 0.15.42 - 2026-12-20
 
 ### New
 - **Chat translation works again:** tap a chat message to translate it into your game's language.
