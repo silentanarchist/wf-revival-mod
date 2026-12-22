@@ -340,6 +340,24 @@ namespace WarpforgeRevival
             }
         }
 
+        /// <summary>
+        /// The Testers window's own deck editor is opening (TestersEditor, 0.15.47.5): it edits a deck of the given format,
+        /// whatever page state other screens left behind. Until now it relied on pageFormat like the game's editor, but
+        /// the deck picker on the Testers window's Play tab clears pageFormat when it is hidden (PageClosed), so a deck
+        /// created from the Testers deck list afterwards had no format: it was saved as a Classic deck, its editor offered
+        /// no custom cards, and on closing the list went to the Classic decks (Rolando's log of 2026-12-18: "custom
+        /// card(s) left out (not a custom-card mode's deck)", then "deck list: page for event 'RevivalClassic'").
+        /// </summary>
+        internal static void EditorOpensFor(string format, Il2CppSystem.Object data)
+        {
+            if (ModeOf(format) == null) return;
+            pageFormat = format; editingFormat = format;
+            editorOpen = true; browseActive = false;
+            var deck = (object)data == null ? null : data.TryCast<CardDeck>();
+            RevivalMod.Log.Msg($"[long] Testers deck editor opening for {format} (given: {((object)data == null ? "nothing" : data.GetIl2CppType().Name)})");
+            MakeFormat(deck, format);
+        }
+
         [HarmonyPatch(typeof(DeckEditingWindow), nameof(DeckEditingWindow.TrySaveDeck))]
         private static class Saving
         {

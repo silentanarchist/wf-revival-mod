@@ -446,6 +446,23 @@ namespace WarpforgeRevival
         // the Import Deck button; relabelled whenever a list is shown.
         private const string SwitchName = "RevivalDeckModeSwitch";
         private static string shownModeId;
+        private static string listModeId;       // the mode whose decks the Testers window's deck list shows now
+
+        /// <summary>
+        /// The format the Testers window's decks are made and edited in: the mode its deck list shows when that mode keeps
+        /// decks of its own, otherwise the custom-card mode (the Testers window is for custom-card decks; owner 2026-12-17).
+        /// Null when the server offers no such mode.
+        /// </summary>
+        internal static string DeckFormat()
+        {
+            try
+            {
+                if (listModeId != null && ServerSettings.DeckModes.ContainsKey(listModeId)) return listModeId;
+                foreach (string id in ServerSettings.CustomCardModes) if (ServerSettings.DeckModes.ContainsKey(id)) return id;
+            }
+            catch { }
+            return null;
+        }
 
         private static string NameOf(IPlayEvent e)
         {
@@ -522,7 +539,13 @@ namespace WarpforgeRevival
         {
             internal static void Postfix(SelectDecksTab __instance, IOwnDeckPlayEvent deckPlayEvent)
             {
-                try { if (IsCopy(__instance.Window)) ShowSwitch(__instance, deckPlayEvent); }
+                try
+                {
+                    if (!IsCopy(__instance.Window)) return;
+                    var shown = (object)deckPlayEvent == null ? null : deckPlayEvent.TryCast<IPlayEvent>();
+                    listModeId = (object)shown == null ? null : NameOf(shown);
+                    ShowSwitch(__instance, deckPlayEvent);
+                }
                 catch (Exception e) { RevivalMod.Log.Warning("[testers] deck list switch button: " + e.Message); }
             }
         }

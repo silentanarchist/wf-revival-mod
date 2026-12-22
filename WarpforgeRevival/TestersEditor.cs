@@ -101,6 +101,8 @@ namespace WarpforgeRevival
                 {
                     var window = Copy(gameWindowToOpen);
                     if ((object)window == null) return true;
+                    string format = TestersCollection.DeckFormat();
+                    if (format != null) LongGame.EditorOpensFor(format, data);     // before the editor reads the deck
                     __instance.OpenWindow(window, data, closeAll, options);
                     __result = window;
                     RevivalMod.Log.Msg("[testers] deck opened in the Testers deck editor");
