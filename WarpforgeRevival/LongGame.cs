@@ -159,12 +159,6 @@ namespace WarpforgeRevival
             System.Runtime.InteropServices.Marshal.WriteByte(deck.Pointer + at, 1);
         }
 
-        /// <summary>A deck stored as a Long Game (Custom Test) deck, whatever page is open.</summary>
-        internal static bool IsStoredLong(CardDeck deck)
-        {
-            try { return !string.IsNullOrEmpty(EventId) && StoredAsLong(deck); } catch { return false; }
-        }
-
         /// <summary>A deck stored as one of any own-deck format's decks (never usable in Classic or Skirmish), and which.</summary>
         internal static string StoredOwnFormat(CardDeck deck)
         {
@@ -181,7 +175,6 @@ namespace WarpforgeRevival
         /// <summary>Whether this is a Long Game deck (stored under the Long Game play mode, or being edited from its list).</summary>
         internal static bool Applies(CardDeck deck) => !string.IsNullOrEmpty(EventId) && FormatOfDeck(deck) == EventId;
 
-        private static bool StoredAsLong(CardDeck deck) => IsStoredAs(deck, EventId);
 
         /// <summary>How a deck's play mode is presented to the rest of the game (see the class summary).</summary>
         [HarmonyPatch(typeof(CardDeck), nameof(CardDeck.GameMode), MethodType.Getter)]

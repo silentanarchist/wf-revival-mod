@@ -18,8 +18,6 @@ namespace WarpforgeRevival
     {
         private static bool held;
 
-        internal static bool Held => held;
-
         internal static void Tick()
         {
 #if !ANDROID_PORT

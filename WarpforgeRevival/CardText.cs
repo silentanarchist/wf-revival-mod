@@ -205,28 +205,11 @@ namespace WarpforgeRevival
             }
         }
 
-        [HarmonyPatch(typeof(RawCardScript), nameof(RawCardScript.GetLocalizedCardNameFull))]
-        private static class FullName
-        {
-            private static void Postfix(RawCardScript __instance, ref string __result)
-            {
-                try { if (Find(__instance, out var e) && e.name.Length > 0) __result = e.name; }
-                catch (Exception ex) { RevivalMod.Log.Warning("[cards] name: " + ex.Message); }
-            }
-        }
+        // (No hooks on RawCardScript.GetLocalizedCardNameFull or GetDescAndAbilityRaw since 0.15.47.6: nothing in game
+        // 1.35.0 calls either, and the tester builds' hook watch never saw them run.)
 
         [HarmonyPatch(typeof(RawCardScript), nameof(RawCardScript.GetLocalizedCardDesc))]
         private static class Description
-        {
-            private static void Postfix(RawCardScript __instance, ref string __result)
-            {
-                try { if (Find(__instance, out var e)) __result = Render(e.text); }
-                catch (Exception ex) { RevivalMod.Log.Warning("[cards] text: " + ex.Message); }
-            }
-        }
-
-        [HarmonyPatch(typeof(RawCardScript), nameof(RawCardScript.GetDescAndAbilityRaw))]
-        private static class RawDescription
         {
             private static void Postfix(RawCardScript __instance, ref string __result)
             {

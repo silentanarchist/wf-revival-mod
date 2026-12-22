@@ -78,9 +78,6 @@ namespace WarpforgeRevival
             return (object)ev == null ? id : TestersPage.Label(ev.TryCast<LiveOpsEvent>(), EventLabelReferenceType.Title, id);
         }
 
-        /// <summary>True for the Challenge tab (the copy), not the real Alliances tab.</summary>
-        internal static bool IsChallengeTab(UnityEngine.Object t) => Ui.Alive(tab) && (object)t != null && t.Pointer == tab.Pointer;
-
         private static int drawnLoc;
         private static readonly List<RectTransform> scrollContents = new List<RectTransform>();
         private static int replaceBars;
@@ -160,7 +157,6 @@ namespace WarpforgeRevival
             string mode = presets[presetIndex];
             var ev = ChallengeRules.FindEvent(mode);
             if (values == null || values.EventId != mode) values = ChallengeRules.Preset(ev, mode);
-            if (pendingDeal && AccountPage.IsTester) { values.Values["serverDeal"] = 1; pendingDeal = false; }     // from the Testers window
 
             var go = new GameObject(PanelName);
             var rt = go.AddComponent<RectTransform>();
@@ -548,21 +544,9 @@ namespace WarpforgeRevival
         /// </summary>
         private static float openSince = -1f;
         private static bool? pendingSkirmish;
-        private static bool pendingDeal;
         // the tester-only rules (the server-deal test) are off the page for now (owner, 2026-10-21): the test runs as
         // its own mode in the Testers window; the rule stays in the rule set so every game reads the same fields
         private const bool ShowTesterRules = false;
-
-        /// <summary>From the Testers window: the Challenge page with the Classic preset and the server-deal rule on.</summary>
-        internal static void OpenForServerDeal()
-        {
-            pendingSkirmish = false;
-            pendingDeal = true;
-            values = null;
-            status = ""; dirty = true;
-            RevivalMod.Log.Msg("[challenge] opening the Challenge page for a server-deal test");
-            OpenPage();
-        }
 
         private static void FromDuelPopup(DuelPopupWindow popup, bool? skirmish)
         {

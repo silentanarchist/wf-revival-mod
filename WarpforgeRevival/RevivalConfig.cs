@@ -76,18 +76,14 @@ namespace WarpforgeRevival
 
             string secure = "https://" + plain.Substring("http://".Length);
             string remembered = secureServer != null ? (secureServer.Value ?? "") : "";
+            // A server that has answered over https before is used over https without asking again (0.15.47.6): the
+            // answer could not change the outcome (https either way), and asking held the game's start for as long as the
+            // server took to answer, up to 6 seconds when it did not. Only a name never seen over https is tried.
+            if (remembered == host) return secure;
             string why = Probe(secure);
             if (why == null)
             {
-                if (remembered != host)
-                {
-                    try { secureServer.Value = host; category.SaveToFile(false); } catch { }
-                }
-                return secure;
-            }
-            if (remembered == host)
-            {
-                RevivalMod.Log.Warning("[secure] " + host + " did not answer over https (" + why + "). It has before, so the mod will not use an unencrypted connection to it. If the server has really stopped offering https, clear SecureServer in UserData/WarpforgeRevival.cfg");
+                try { secureServer.Value = host; category.SaveToFile(false); } catch { }
                 return secure;
             }
             RevivalMod.Log.Warning("[secure] " + host + " did not answer over https (" + why + "); using an unencrypted connection");

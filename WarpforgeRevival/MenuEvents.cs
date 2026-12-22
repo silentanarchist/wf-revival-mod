@@ -34,16 +34,6 @@ namespace WarpforgeRevival
         private static GameWindowWithTabs shownTabWindow;
         private static WindowTabBase shownTabObject;
 
-        /// <summary>The window on screen now (null when there is none, or no window manager in this scene).</summary>
-        internal static GameWindow Current
-        {
-            get
-            {
-                try { var wm = Manager(); return (object)wm == null ? null : wm.CurrentWindow; }
-                catch { return null; }
-            }
-        }
-
         /// <summary>The window manager of this scene, without the game's own search (its Instance getter searches the
         /// whole scene and logs a warning when there is none).</summary>
         private static WindowsManager Manager()

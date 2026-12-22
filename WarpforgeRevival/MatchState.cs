@@ -38,7 +38,6 @@ namespace WarpforgeRevival
         // draws, choices); the last fingerprint for the key is the one kept (0.15.14 numbered every settling,
         // and the two games settle a different number of times per turn, 2026-11-01).
         private static readonly List<(string k, string h, string c)> steps = new List<(string, string, string)>();
-        private static int stepN;
         private static bool? dealMatch;            // decided once per match (ServerDeal.Active reads room properties)
         private static int stepFailLogged;
         private static BattleCardManager cards;    // kept for the match (searching the scene after every action costs)
@@ -100,7 +99,7 @@ namespace WarpforgeRevival
         [HarmonyPatch(typeof(BattleManager), nameof(BattleManager.StartBattleManager))]
         private static class NewBattle
         {
-            private static void Prefix() { room = null; turn = 0; steps.Clear(); stepN = 0; dealMatch = null; cards = null; CardUpdates.MatchStarted(); }
+            private static void Prefix() { room = null; turn = 0; steps.Clear(); dealMatch = null; cards = null; CardUpdates.MatchStarted(); }
         }
 
         [HarmonyPatch(typeof(BattleManager), nameof(BattleManager.ResolveEndTurn))]
@@ -201,7 +200,6 @@ namespace WarpforgeRevival
                     foreach (var kv in moved) { if (key.Length > 0) key.Append(','); key.Append(kv.Key).Append(':').Append(kv.Value); }
                     string k = key.ToString();
                     var entry = (k, h, c2.Length > 120 ? c2.Substring(0, 120) : c2);
-                    stepN++;
                     if (steps.Count > 0 && steps[steps.Count - 1].k == k) steps[steps.Count - 1] = entry;   // settled again after the same move
                     else if (steps.Count < 300) steps.Add(entry);
                 }

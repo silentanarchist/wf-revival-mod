@@ -27,7 +27,6 @@ namespace WarpforgeRevival
         private const string HolderName = "Revival invite by code";
         private static readonly ConcurrentQueue<Action> MainThread = new ConcurrentQueue<Action>();
 
-        private static AllianceView view;
         private static TMP_Text membersLine;
         private static Vector2 addSize;                // the Friends tab's add button, as drawn there          // the General page's "Members: n/30" (AllianceMemberList.memberLabel)
         private static GameObject holder;
@@ -58,7 +57,6 @@ namespace WarpforgeRevival
                 if ((object)input == null || (object)add == null) return;
                 if ((object)line.transform.Find(HolderName) != null) return;
 
-                view = target;
                 membersLine = line;
                 holder = new GameObject(HolderName);
                 var hrt = holder.AddComponent<RectTransform>();
