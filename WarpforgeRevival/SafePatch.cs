@@ -60,6 +60,7 @@ namespace WarpforgeRevival
                 }
             }
             RevivalMod.Log.Msg($"[startup] {applied} hook class(es) applied" + (failed > 0 ? $", {failed} left out (see the errors above)" : ""));
+            if (HookCount.Woven > 0) RevivalMod.Log.Msg($"[hooks] tester build: {HookCount.Woven} hooks are watched for whether they run");
         }
 
         /// <summary>The game methods a hook class is for: from its [HarmonyPatch] attributes, or its TargetMethod(s).</summary>
